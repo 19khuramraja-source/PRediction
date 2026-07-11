@@ -145,3 +145,20 @@ raises one alert family. `make_queue_clip.py` scripts two cars
 queuing at a red with an approacher that only harsh-brakes at the
 last moment; the acceptance test asserts the alert precedes the
 scripted harsh-brake moment.
+
+## T4 — Interaction-aware pedestrian rollout
+
+Pedestrian "cross" rollouts in `ff/predict.py` now carry a minimal
+social-force repulsion term: `traffic.conflict_prediction` rolls
+vehicles out first, shares each vehicle's most probable moving path
+through the scene context (`vehicle_paths`, same time grid), and the
+pedestrian rollout then holds its step whenever a predicted vehicle
+position lies within `ped_yield_radius_m` (config, default 4 m) of
+the pedestrian's next position — so crossing hypotheses pause for
+oncoming traffic and resume behind it instead of walking through it.
+`predict_track`'s contractual signature is unchanged; with no vehicle
+paths on the context the rollout is the plain kinematic one (v0.1
+`main.py` and unit callers are unaffected). The strike detector's
+arrival-time sync window absorbs the yield delay, so T1 pedestrian
+strikes still fire; the regression test asserts a yielding "cross"
+enters the road measurably later than the no-vehicle baseline.

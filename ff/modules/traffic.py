@@ -33,8 +33,27 @@ class ConflictPrediction(BasePlugin):
                 others.append((tr, pedestrian_intent(tr, scene)))
         preds = [(tr, it, predict_track(tr, it, scene, horizon=horizon))
                  for tr, it in vehicles]
-        preds += [(tr, it, predict_track(tr, it, scene, horizon=horizon))
-                  for tr, it in others]
+        # T4: pedestrian "cross" rollouts yield to predicted vehicle
+        # paths (most probable moving hypothesis per vehicle, shared
+        # via the scene context on the same time grid)
+        scene.ped_yield_radius_m = float(
+            self.opt("ped_yield_radius_m", 4.0))
+        paths = []
+        for _tr, _it, hyps in preds:
+            best = None
+            for h in hyps:
+                if (np.linalg.norm(h.points[-1] - h.points[0]) > 2.0
+                        and (best is None or h.prob > best.prob)):
+                    best = h
+            if best is not None:
+                paths.append(best.points)
+        scene.vehicle_paths = paths or None
+        try:
+            preds += [(tr, it,
+                       predict_track(tr, it, scene, horizon=horizon))
+                      for tr, it in others]
+        finally:
+            scene.vehicle_paths = None
         ctx.extras["predictions"] = preds
 
         events = red_light_events(

@@ -28,3 +28,4 @@ modules:
       secondary_strike: true     # T2: rear-end strike on stopped vehicle
       queue_end: true            # T3: impact on the queue tail
       lane_half_width_m: 1.8
+      ped_yield_radius_m: 4.0    # T4: cross rollouts yield to traffic

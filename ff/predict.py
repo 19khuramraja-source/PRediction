@@ -5,6 +5,15 @@ Each intent key becomes one Hypothesis: a (N,2) pixel path sampled every
 with lookahead), and the hypothesis probability from the intent prior.
 All hypotheses for one call share the same time grid, so downstream
 conflict scoring can compare paths step-for-step.
+
+T4 — interaction-aware pedestrian rollouts: when the scene context
+carries predicted vehicle paths (ctx.vehicle_paths, set per frame by
+traffic.conflict_prediction on the same time grid), a "cross" rollout
+yields: the pedestrian holds its step whenever a predicted vehicle
+position is within ctx.ped_yield_radius_m (default 4 m) of the
+pedestrian's next position — a minimal social-force repulsion term,
+so crossing hypotheses pause for traffic instead of walking through
+it. With no vehicle paths the rollout is the plain kinematic one.
 """
 from dataclasses import dataclass
 
@@ -101,6 +110,34 @@ def _cross_direction(track, ctx):
     return normal if np.dot(normal, to_road) >= 0 else -normal
 
 
+def _vehicle_near(paths, k, pt, r_px):
+    for pv in paths:
+        i = k if k < len(pv) else len(pv) - 1
+        d = pv[i] - pt
+        if d[0] * d[0] + d[1] * d[1] < r_px * r_px:
+            return True
+    return False
+
+
+def _cross_points(track, ctx, times, dt, direction, speed_px):
+    veh_paths = getattr(ctx, "vehicle_paths", None)
+    if not veh_paths:
+        return track.pos[None, :] + \
+            direction[None, :] * speed_px * times[:, None]
+    r_px = ctx.to_px(getattr(ctx, "ped_yield_radius_m", 4.0))
+    step = direction * speed_px * dt
+    p = track.pos.astype(float).copy()
+    pts = np.empty((len(times), 2))
+    for k in range(len(times)):
+        nxt = p + step
+        if _vehicle_near(veh_paths, k, nxt, r_px):
+            pts[k] = p  # yield: hold this step, let the vehicle pass
+        else:
+            p = nxt
+            pts[k] = p
+    return pts
+
+
 def _pedestrian_hyps(track, intent, ctx, times, dt):
     hyps = []
     v_ms = ctx.speed_ms(track)
@@ -110,8 +147,8 @@ def _pedestrian_hyps(track, intent, ctx, times, dt):
         if label == "cross":
             speed_px = ctx.to_px(max(v_ms, WALK_SPEED_MS))
             direction = _cross_direction(track, ctx)
-            pts = track.pos[None, :] + \
-                direction[None, :] * speed_px * times[:, None]
+            pts = _cross_points(track, ctx, times, dt, direction,
+                                speed_px)
             sig = _sigma(ctx, times)
         elif label == "walk_away":
             away = (_unit(track.vel) if v_ms > 0.3 else
