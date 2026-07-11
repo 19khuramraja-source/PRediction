@@ -8,7 +8,8 @@ import numpy as np
 from ..core import BasePlugin, PluginRegistry
 from ..intent import pedestrian_intent, vehicle_intent
 from ..predict import predict_track
-from ..risk import interaction_events, red_light_events
+from ..risk import (interaction_events, pedestrian_strike_events,
+                    red_light_events)
 
 
 @PluginRegistry.register("traffic.conflict_prediction")
@@ -39,6 +40,13 @@ class ConflictPrediction(BasePlugin):
             preds, ctx, min_p=float(self.opt("run_red_min_p", 0.4)))
         events += interaction_events(
             preds, ctx, min_risk=float(self.opt("min_risk", 0.05)))
+        if self.opt("pedestrian_strike", False):
+            events += pedestrian_strike_events(
+                preds, ctx,
+                strike_radius_m=float(
+                    self.opt("strike_radius_m", 2.5)),
+                min_confidence=float(
+                    self.opt("min_confidence", 0.05)))
         for e in events:
             key = (e["type"], e.get("subtype"), tuple(e["ids"]))
             self.emit(ctx, "traffic." + e["type"], e, key=key)

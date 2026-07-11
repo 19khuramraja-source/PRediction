@@ -90,3 +90,22 @@ Static cameras only (no ego-motion compensation); pixel-space geometry
 priors; single-view; signal state from pixel sampling (use SPaT/interlocking
 feeds in production); MOG2 fallback classifier is crude — use YOLO on real
 footage.
+
+## T1 — Pedestrian-strike countdown
+
+`ff/risk.py:pedestrian_strike_events` scores every (approaching
+vehicle, pedestrian hypothesis) pair on the shared rollout time grid:
+each pedestrian rollout step is projected onto the vehicle's swept
+path; a conflict point exists where the lateral miss distance is under
+`strike_radius_m` and both parties arrive within `sync_window_s` of
+each other. The strike is then priced by the vehicle's braking margin
+— the decel needed to stop short of the conflict point (`v²/2d`)
+against 3.0 m/s² comfortable and 7.5 m/s² maximum braking — and
+`confidence = P(vehicle hyp) × P(pedestrian hyp) × braking-margin
+deficit`, so a driver who could still stop comfortably raises no
+alarm and severity escalates high → critical as `v²/2d` passes the
+comfort and max thresholds. Enabled per site via the
+`traffic.conflict_prediction` option `pedestrian_strike: true`; events
+carry `subtype: "pedestrian_strike"`, a `tti_s` countdown, both track
+ids, and rationale strings that name the pedestrian hypothesis and
+show the braking arithmetic.
