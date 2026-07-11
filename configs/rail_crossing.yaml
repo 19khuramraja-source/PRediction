@@ -1,0 +1,22 @@
+site: demo-crossing-01
+detector: motion
+detect_stride: 1
+scene:
+  road_polygon: [[0,320],[640,320],[640,400],[0,400]]   # road over crossing
+  crossing_zone: [[280,150],[360,150],[360,400],[280,400]]
+  stop_line: [[260,320],[260,400]]
+  approach_dir: [1, 0]
+  light_roi: [560, 30, 26, 26]
+  px_per_m: 10.0
+modules:
+  - name: rail.train_monitor
+    options: {track_zone: [[0,150],[640,150],[640,260],[0,260]], min_train_area_px: 4500}
+  - name: rail.obstruction
+    options: {track_zone: [[0,150],[640,150],[640,260],[0,260]], min_dwell_s: 0.8}
+  - name: rail.restricted_zone
+    options:
+      horizon_s: 3.0
+      zones:
+        lineside_north: [[0,120],[640,120],[640,150],[0,150]]
+  - name: rail.crowd_density
+    options: {platform_zone: [[0,60],[640,60],[640,120],[0,120]], alert_count: 6}

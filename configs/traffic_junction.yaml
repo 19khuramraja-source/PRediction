@@ -1,0 +1,21 @@
+site: demo-junction-01
+detector: motion            # yolo for real footage
+detect_stride: 1
+scene:
+  road_polygon: [[0,200],[640,200],[640,280],[0,280]]
+  crossing_zone: [[400,200],[450,200],[450,280],[400,280]]
+  stop_line: [[380,200],[380,280]]
+  approach_dir: [1, 0]
+  light_roi: [560, 30, 26, 26]
+  px_per_m: 10.0
+modules:
+  - name: traffic.conflict_prediction
+    options: {horizon_s: 3.0, run_red_min_p: 0.4, min_risk: 0.05}
+  - name: traffic.speed_flow
+    options: {speed_limit_ms: 13.4, count_line: [[200,200],[200,280]]}
+  - name: traffic.stopped_vehicle
+    options: {min_stopped_s: 1.5}
+  - name: traffic.wrong_way
+    options: {min_speed_ms: 2.0}
+  - name: traffic.queue
+    options: {alert_m: 25}
