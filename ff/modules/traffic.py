@@ -9,7 +9,8 @@ from ..core import BasePlugin, PluginRegistry
 from ..intent import pedestrian_intent, vehicle_intent
 from ..predict import predict_track
 from ..risk import (interaction_events, pedestrian_strike_events,
-                    red_light_events, secondary_strike_events)
+                    queue_end_events, red_light_events,
+                    secondary_strike_events)
 
 
 @PluginRegistry.register("traffic.conflict_prediction")
@@ -54,6 +55,12 @@ class ConflictPrediction(BasePlugin):
                     self.opt("lane_half_width_m", 1.8)),
                 lat_vel_max_ms=float(
                     self.opt("lat_vel_max_ms", 0.5)),
+                horizon_s=horizon)
+        if self.opt("queue_end", False):
+            events += queue_end_events(
+                preds, ctx,
+                lane_half_width_m=float(
+                    self.opt("lane_half_width_m", 1.8)),
                 horizon_s=horizon)
         for e in events:
             key = (e["type"], e.get("subtype"), tuple(e["ids"]))
@@ -235,6 +242,12 @@ class Queue(BasePlugin):
         tail_d, tail_tr = stopped[-1]
         length_m = scene.to_m(tail_d) + float(
             self.opt("vehicle_length_m", 4.4))
+        # tail position shared with traffic.conflict_prediction for
+        # T3 queue-end impact prediction
+        ctx.extras["queue"] = {
+            "tail": tail_tr.pos, "tail_id": tail_tr.id,
+            "ids": [tr.id for _, tr in stopped],
+            "length_m": length_m, "count": len(stopped)}
         if length_m >= alert_m:
             self.emit(ctx, "traffic.queue", {
                 "type": "queue", "severity": "medium",

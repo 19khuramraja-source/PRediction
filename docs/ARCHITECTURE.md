@@ -128,3 +128,20 @@ suppressed. `make_secondary_clip.py` scripts the scenario (lead car
 stops in lane, follower never brakes) and the acceptance test asserts
 the `subtype: "secondary_strike"` countdown fires ≥ 2 s before the
 scripted impact.
+
+## T3 — Queue-end impact predictor
+
+`traffic.queue` now publishes its state through
+`ctx.extras["queue"]` — tail position, tail track id, member ids,
+length and count — every frame a line-anchored queue exists, and
+`ff/risk.py:queue_end_events` consumes it (no queue, no events). Each
+approaching vehicle that is not itself a queue member gets a
+time-to-impact countdown against the tail and the decel required to
+stop short of it (`closing²/2·gap`, same 3.0/7.5 m/s² severity
+ladder and observed-braking suppression as the secondary strike);
+events carry `subtype: "queue_end_impact"`. Queue members are
+excluded from secondary-strike targeting so one physical situation
+raises one alert family. `make_queue_clip.py` scripts two cars
+queuing at a red with an approacher that only harsh-brakes at the
+last moment; the acceptance test asserts the alert precedes the
+scripted harsh-brake moment.

@@ -184,6 +184,9 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
     """
     scene, extras = _scene(ctx), _extras(ctx)
     axis = scene.approach_dir
+    # queue members are covered by the queue-end predictor (T3) —
+    # only isolated stopped vehicles are secondary-strike targets
+    queue_ids = set((extras.get("queue") or {}).get("ids", ()))
     targets = extras.get("stopped_vehicles")
     if targets is None:
         targets = []
@@ -199,6 +202,8 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
                     / scene.px_per_m})
     events = []
     for tgt in targets:
+        if tgt["id"] in queue_ids:
+            continue
         tgt_pos = np.asarray(tgt["pos"], float)
         tgt_along = float(tgt.get("along_ms", 0.0))
         for tr, _i, _h in predictions:
@@ -249,6 +254,70 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
                     f" {a_max:.1f} max; impact in {tti:.1f} s",
                 ],
             })
+    return events
+
+
+def queue_end_events(predictions, ctx, lane_half_width_m=1.8,
+                     vehicle_length_m=4.4, horizon_s=3.0,
+                     min_closing_ms=1.5, min_a_req_ms2=1.0,
+                     a_comfort=A_COMFORT, a_max=A_MAX) -> list:
+    """T3: queue-end impact prediction.
+
+    Consumes the queue tail published by traffic.queue via
+    ctx.extras["queue"] (no queue, no events). For each approaching
+    vehicle not already in the queue: time-to-impact against the tail
+    and the decel required to stop short of it, with the same braking
+    thresholds and suppression rules as the secondary strike.
+    """
+    scene, extras = _scene(ctx), _extras(ctx)
+    queue = extras.get("queue")
+    if not queue:
+        return []
+    axis = scene.approach_dir
+    tail = np.asarray(queue["tail"], float)
+    queue_ids = set(queue.get("ids", ()))
+    events = []
+    for tr, _i, _h in predictions:
+        if tr.label != "vehicle" or tr.id in queue_ids:
+            continue
+        v_vec = tr.vel / scene.px_per_m
+        along_v = float(np.dot(v_vec, axis))
+        if along_v < min_closing_ms:
+            continue
+        gap_vec = (tail - tr.pos) / scene.px_per_m
+        along = float(np.dot(gap_vec, axis))
+        lat = float(np.linalg.norm(gap_vec - along * axis))
+        if along <= 0.5 or lat > lane_half_width_m:
+            continue
+        gap = along - vehicle_length_m
+        if gap <= 0.1:
+            continue
+        tti = gap / along_v
+        if tti > horizon_s:
+            continue
+        a_req = along_v ** 2 / (2 * gap)
+        if a_req < min_a_req_ms2:
+            continue
+        a_obs = tr.accel() / scene.px_per_m
+        if a_obs < -1.0 and -a_obs >= a_req:
+            continue  # already braking hard enough for the tail
+        events.append({
+            "type": "collision_predicted",
+            "subtype": "queue_end_impact",
+            "ids": [tr.id, queue["tail_id"]],
+            "tti_s": round(tti, 2),
+            "confidence": round(min(1.0, a_req / a_max), 2),
+            "risk": round(min(1.0, a_req / a_max), 2),
+            "severity": _severity(a_req, a_comfort, a_max),
+            "rationale": [
+                f"queue of {queue['count']} vehicles "
+                f"({queue['length_m']:.0f} m), tail {gap:.1f} m ahead "
+                f"of vehicle {tr.id} closing at {along_v:.1f} m/s",
+                f"impact in {tti:.1f} s; stopping needs "
+                f"{along_v:.1f}^2/(2*{gap:.1f}) = {a_req:.1f} m/s^2 "
+                f"vs {a_comfort:.1f} comfortable, {a_max:.1f} max",
+            ],
+        })
     return events
 
 

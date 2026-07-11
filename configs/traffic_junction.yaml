@@ -26,4 +26,5 @@ modules:
       min_risk: 0.05
       pedestrian_strike: true    # T1: strike countdown w/ braking margin
       secondary_strike: true     # T2: rear-end strike on stopped vehicle
+      queue_end: true            # T3: impact on the queue tail
       lane_half_width_m: 1.8
