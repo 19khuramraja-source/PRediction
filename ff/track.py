@@ -110,7 +110,7 @@ class Tracker:
         return float(np.linalg.norm(p1 - p0)) / span
 
     def _is_wake_ghost(self, det, radius=35.0, lookback_s=1.5,
-                       max_area=300):
+                       max_area=600):
         """Small detections sitting on a spot a tracked object recently
         passed through are background-subtraction holes, not objects."""
         if det.box[2] * det.box[3] >= max_area:

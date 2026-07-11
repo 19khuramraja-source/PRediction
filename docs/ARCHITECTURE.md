@@ -109,3 +109,22 @@ comfort and max thresholds. Enabled per site via the
 carry `subtype: "pedestrian_strike"`, a `tti_s` countdown, both track
 ids, and rationale strings that name the pedestrian hypothesis and
 show the braking arithmetic.
+
+## T2 — Vehicle–vehicle secondary strike
+
+`ff/risk.py:secondary_strike_events` predicts the deadliest
+all-lane-running sequence: a stopped or rapidly-slowing vehicle
+in-lane and a follower that fails to react. Targets are shared by
+`traffic.stopped_vehicle` through `ctx.extras["stopped_vehicles"]`
+(state producers now run before `traffic.conflict_prediction` in the
+module list), with a track-state fallback when the plugin is not
+configured. Per approaching vehicle the test is: same lane (lateral
+offset < `lane_half_width_m`, default 1.8 m), no-lane-change evidence
+(lateral speed < 0.5 m/s), closing speed against the
+bumper-to-bumper gap, and the braking margin `closing²/2·gap` —
+severity high past 3.0 m/s² comfortable braking, critical past
+7.5 m/s² maximum; a follower already braking harder than required is
+suppressed. `make_secondary_clip.py` scripts the scenario (lead car
+stops in lane, follower never brakes) and the acceptance test asserts
+the `subtype: "secondary_strike"` countdown fires ≥ 2 s before the
+scripted impact.

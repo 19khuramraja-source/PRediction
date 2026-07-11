@@ -9,7 +9,7 @@ from ..core import BasePlugin, PluginRegistry
 from ..intent import pedestrian_intent, vehicle_intent
 from ..predict import predict_track
 from ..risk import (interaction_events, pedestrian_strike_events,
-                    red_light_events)
+                    red_light_events, secondary_strike_events)
 
 
 @PluginRegistry.register("traffic.conflict_prediction")
@@ -47,6 +47,14 @@ class ConflictPrediction(BasePlugin):
                     self.opt("strike_radius_m", 2.5)),
                 min_confidence=float(
                     self.opt("min_confidence", 0.05)))
+        if self.opt("secondary_strike", False):
+            events += secondary_strike_events(
+                preds, ctx,
+                lane_half_width_m=float(
+                    self.opt("lane_half_width_m", 1.8)),
+                lat_vel_max_ms=float(
+                    self.opt("lat_vel_max_ms", 0.5)),
+                horizon_s=horizon)
         for e in events:
             key = (e["type"], e.get("subtype"), tuple(e["ids"]))
             self.emit(ctx, "traffic." + e["type"], e, key=key)
@@ -109,11 +117,22 @@ class StoppedVehicle(BasePlugin):
     def process(self, ctx):
         min_stopped = float(self.opt("min_stopped_s", 1.5))
         scene = ctx.scene
+        # stopped/rapidly-slowing state shared with downstream plugins
+        # (traffic.conflict_prediction consumes it for T2 secondary
+        # strikes) — published every frame, independent of debounce
+        shared = ctx.extras.setdefault("stopped_vehicles", [])
         for tr in ctx.tracks:
             if tr.label != "vehicle" or not scene.in_road(tr.pos):
                 continue
             v = scene.speed_ms(tr)
             a = tr.accel() / scene.px_per_m
+            along = float(np.dot(tr.vel, scene.approach_dir)) \
+                / scene.px_per_m
+            if (v < float(self.opt("stopped_speed_ms", 0.7))
+                    or (a < -float(self.opt("slowing_decel_ms2", 3.0))
+                        and v < 6.0)):
+                shared.append({"id": tr.id, "pos": tr.pos,
+                               "along_ms": along})
             if v < float(self.opt("stopped_speed_ms", 0.7)):
                 since = self._since.setdefault(tr.id, ctx.t)
                 dur = ctx.t - since

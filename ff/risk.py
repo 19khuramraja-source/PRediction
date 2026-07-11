@@ -166,6 +166,92 @@ def pedestrian_strike_events(predictions, ctx, a_comfort=A_COMFORT,
     return events
 
 
+def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
+                            lat_vel_max_ms=0.5, vehicle_length_m=4.4,
+                            horizon_s=3.0, min_closing_ms=1.5,
+                            min_a_req_ms2=1.0, slowing_decel_ms2=3.0,
+                            a_comfort=A_COMFORT, a_max=A_MAX) -> list:
+    """T2: secondary strike on a stopped/rapidly-slowing vehicle.
+
+    Targets come from traffic.stopped_vehicle via
+    ctx.extras["stopped_vehicles"] when the plugin runs upstream in
+    the same frame; otherwise they are recovered from the tracks
+    directly. For each approaching vehicle: same-lane test (lateral
+    offset < half lane width), no-lane-change evidence (lateral speed
+    < lat_vel_max_ms), closing speed, and braking margin vs the
+    bumper-to-bumper gap. Severity escalates high when the required
+    decel passes comfortable braking, critical past maximum braking.
+    """
+    scene, extras = _scene(ctx), _extras(ctx)
+    axis = scene.approach_dir
+    targets = extras.get("stopped_vehicles")
+    if targets is None:
+        targets = []
+        for t, _i, _h in predictions:
+            if t.label != "vehicle" or not scene.in_road(t.pos):
+                continue
+            v = scene.speed_ms(t)
+            a = t.accel() / scene.px_per_m
+            if v < 1.0 or (a < -slowing_decel_ms2 and v < 6.0):
+                targets.append({
+                    "id": t.id, "pos": t.pos,
+                    "along_ms": float(np.dot(t.vel, axis))
+                    / scene.px_per_m})
+    events = []
+    for tgt in targets:
+        tgt_pos = np.asarray(tgt["pos"], float)
+        tgt_along = float(tgt.get("along_ms", 0.0))
+        for tr, _i, _h in predictions:
+            if tr.label != "vehicle" or tr.id == tgt["id"]:
+                continue
+            v_vec = tr.vel / scene.px_per_m
+            along_v = float(np.dot(v_vec, axis))
+            gap_vec = (tgt_pos - tr.pos) / scene.px_per_m
+            along = float(np.dot(gap_vec, axis))
+            lat = float(np.linalg.norm(gap_vec - along * axis))
+            if along <= 0.5 or lat > lane_half_width_m:
+                continue  # behind, or not the same lane
+            lat_v = float(np.linalg.norm(v_vec - along_v * axis))
+            if lat_v > lat_vel_max_ms:
+                continue  # lane change under way
+            closing = along_v - tgt_along
+            if closing < min_closing_ms:
+                continue
+            gap = along - vehicle_length_m
+            if gap <= 0.1:
+                continue
+            tti = gap / closing
+            if tti > horizon_s:
+                continue
+            a_req = closing ** 2 / (2 * gap)
+            if a_req < min_a_req_ms2:
+                continue
+            a_obs = tr.accel() / scene.px_per_m
+            if a_obs < -1.0 and -a_obs >= a_req:
+                continue  # follower already braking hard enough
+            events.append({
+                "type": "collision_predicted",
+                "subtype": "secondary_strike",
+                "ids": [tr.id, tgt["id"]],
+                "tti_s": round(tti, 2),
+                "confidence": round(min(1.0, a_req / a_max), 2),
+                "risk": round(min(1.0, a_req / a_max), 2),
+                "severity": _severity(a_req, a_comfort, a_max),
+                "rationale": [
+                    f"vehicle {tgt['id']} stopped/slowing in lane "
+                    f"({tgt_along:.1f} m/s), vehicle {tr.id} closing "
+                    f"at {closing:.1f} m/s with {gap:.1f} m gap",
+                    f"same lane: lateral offset {lat:.1f} m < "
+                    f"{lane_half_width_m} m, no lane change (lateral "
+                    f"speed {lat_v:.1f} m/s < {lat_vel_max_ms} m/s)",
+                    f"stopping needs {closing:.1f}^2/(2*{gap:.1f}) = "
+                    f"{a_req:.1f} m/s^2 vs {a_comfort:.1f} comfortable,"
+                    f" {a_max:.1f} max; impact in {tti:.1f} s",
+                ],
+            })
+    return events
+
+
 def interaction_events(predictions, ctx, radius_m=2.5,
                        min_risk=0.05) -> list:
     """Pairwise hypothesis conflicts: any two tracks whose predicted

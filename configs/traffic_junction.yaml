@@ -9,12 +9,8 @@ scene:
   light_roi: [560, 30, 26, 26]
   px_per_m: 10.0
 modules:
-  - name: traffic.conflict_prediction
-    options:
-      horizon_s: 3.0
-      run_red_min_p: 0.4
-      min_risk: 0.05
-      pedestrian_strike: true    # T1: strike countdown w/ braking margin
+  # state producers run before conflict_prediction so their
+  # ctx.extras are same-frame (stopped vehicles, queue tail)
   - name: traffic.speed_flow
     options: {speed_limit_ms: 13.4, count_line: [[200,200],[200,280]]}
   - name: traffic.stopped_vehicle
@@ -23,3 +19,11 @@ modules:
     options: {min_speed_ms: 2.0}
   - name: traffic.queue
     options: {alert_m: 25}
+  - name: traffic.conflict_prediction
+    options:
+      horizon_s: 3.0
+      run_red_min_p: 0.4
+      min_risk: 0.05
+      pedestrian_strike: true    # T1: strike countdown w/ braking margin
+      secondary_strike: true     # T2: rear-end strike on stopped vehicle
+      lane_half_width_m: 1.8
