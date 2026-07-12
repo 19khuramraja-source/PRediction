@@ -69,6 +69,34 @@ class Track:
         return (v1 - v0) / span
 
 
+def speed_plausible(track, px_per_m, max_accel_ms2=8.0,
+                    window_s=0.4) -> bool:
+    """Plausibility gate for speed-derived alerts (T7b).
+
+    False when the track's recent speed history implies an
+    acceleration beyond max_accel_ms2: background-subtraction
+    fade-outs and blob merges teleport centroids, and the resulting
+    speed jumps are physically impossible for a road vehicle. Tracks
+    without enough history pass (nothing to judge against).
+    """
+    hist = getattr(track, "history", None)
+    if not hist or len(hist) < 2:
+        return True
+    t_last = hist[-1][0]
+    newer = None
+    for t, _pos, v_px in reversed(hist):
+        if t_last - t > window_s:
+            break
+        if newer is not None:
+            t_n, v_n = newer
+            dt = t_n - t
+            if dt > 1e-6 and \
+                    abs(v_n - v_px) / dt / px_per_m > max_accel_ms2:
+                return False
+        newer = (t, v_px)
+    return True
+
+
 class Tracker:
     """step(detections) -> confirmed tracks (see docs/API_CONTRACT.md)."""
 

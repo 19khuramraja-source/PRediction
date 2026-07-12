@@ -212,3 +212,18 @@ generic `collision_predicted` may match a subtype-pinned label, a
 wrong subtype may not. An ETH/UCY adapter behind `--eth-ucy` scores
 pedestrian rollouts (ADE/FDE) on standard 4-column or obsmat
 annotation files without touching the video pipeline.
+
+## T7b — Plausibility gate on speed-derived alerts
+
+`ff/track.py:speed_plausible` walks a track's recent speed history
+(default 0.4 s) and returns False when any consecutive pair implies
+an acceleration beyond `max_accel_ms2` (config, default 8 m/s²) —
+the signature of a background-subtraction artifact: blob fade-outs
+and occlusion merges teleport the centroid, and the Kalman speed
+spikes to values no road vehicle can reach. `traffic.speeding` and
+`traffic.wrong_way` consult the gate before alerting, which removes
+the phantom speeding reading previously seen while a stopping car's
+blob was being absorbed into the background. Genuine hard braking
+within the same window stays plausible (regression test), and the
+teleport case is pinned with a synthetic track driven through the
+real tracker.

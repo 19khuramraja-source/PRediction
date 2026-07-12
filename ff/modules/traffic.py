@@ -11,6 +11,7 @@ from ..predict import predict_track
 from ..risk import (interaction_events, pedestrian_strike_events,
                     queue_end_events, red_light_events,
                     secondary_strike_events)
+from ..track import speed_plausible
 
 
 @PluginRegistry.register("traffic.conflict_prediction")
@@ -120,7 +121,11 @@ class SpeedFlow(BasePlugin):
             x, y, w, h = tr.box
             clipped = (x <= 2 or y <= 2 or x + w >= w_img - 2
                        or y + h >= h_img - 2)
-            if v > limit and scene.in_road(tr.pos) and not clipped:
+            plausible = speed_plausible(
+                tr, scene.px_per_m,
+                float(self.opt("max_accel_ms2", 8.0)))
+            if v > limit and scene.in_road(tr.pos) and not clipped \
+                    and plausible:
                 self.emit(ctx, "traffic.speeding", {
                     "type": "speeding", "track": tr.id,
                     "severity": "medium",
@@ -218,7 +223,9 @@ class WrongWay(BasePlugin):
                 continue
             along = float(np.dot(tr.vel, scene.approach_dir)) \
                 / scene.px_per_m
-            if along >= -min_v:
+            if along >= -min_v or not speed_plausible(
+                    tr, scene.px_per_m,
+                    float(self.opt("max_accel_ms2", 8.0))):
                 self._since.pop(tr.id, None)
                 continue
             # must be sustained — braking jitter briefly reads negative
