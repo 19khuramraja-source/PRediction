@@ -227,3 +227,29 @@ blob was being absorbed into the background. Genuine hard braking
 within the same window stays plausible (regression test), and the
 teleport case is pinned with a synthetic track driven through the
 real tracker.
+
+## T15 — Retrospective accident validation
+
+`ff/datasets/` reads LOCAL folders only (downloads are manual —
+layout, sources and licence notes in `docs/DATASETS.md`): the CADP
+adapter pairs `videos/*.mp4` with a tolerant parse of
+`annotations_CADP.json` (several published annotation shapes; frame
+counts converted with annotation-local fps; unparseable onsets become
+`None` and are excluded from lead-time statistics), and the TU-DAT
+adapter keeps `real/` and `sim/` clips as separate sources. The
+pipeline gains a geometry-free mode: with no `scene` config the
+whole frame is live carriageway, stop-line/signal logic self-skips,
+lane axes come from each follower's own heading (lane-change evidence
+from the follower→target line), and the queue anchors on the
+observed traffic flow — so pedestrian_strike, secondary_strike,
+queue_end and trajectory-convergence physics all run on arbitrary
+CCTV clips (`retrodict.py --no-geometry`; YOLO at conf 0.25 /
+imgsz 1280 by default; broken container framerates fall back to 30).
+`retrodict.py` records, per clip, the first
+collision_predicted/red_light_run alert before the annotated onset
+(predicted, lead_time_s, subtype, confidence; false alerts on
+negatives), and `report.py` aggregates to markdown + JSON — recall,
+median/p25/p75 lead time, false-alert rate, subtype breakdown, with
+real and simulated footage reported separately and never pooled. CI
+runs the whole path on two bundled synthetic clips, so tests need no
+downloads.

@@ -104,15 +104,19 @@ class YoloDetector:
     LABELS = {0: "person", 1: "vehicle", 2: "vehicle", 3: "vehicle",
               5: "vehicle", 6: "vehicle", 7: "vehicle"}
 
-    def __init__(self, model_path="yolov8n.pt", conf=0.35, device=None):
+    def __init__(self, model_path="yolov8n.pt", conf=0.35, device=None,
+                 imgsz=None):
         from ultralytics import YOLO  # noqa: lazy — optional dependency
         self.model = YOLO(model_path)
         self.conf = conf
         self.device = device
+        self.imgsz = imgsz
 
     def __call__(self, frame):
+        kwargs = {"imgsz": self.imgsz} if self.imgsz else {}
         res = self.model.predict(frame, conf=self.conf,
-                                 device=self.device, verbose=False)[0]
+                                 device=self.device, verbose=False,
+                                 **kwargs)[0]
         dets = []
         for b in res.boxes:
             cls = int(b.cls[0])

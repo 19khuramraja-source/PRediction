@@ -77,7 +77,9 @@ class Pipeline:
         cap = cv2.VideoCapture(path)
         if not cap.isOpened():
             raise IOError(f"cannot open video: {path}")
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+        if fps != fps or fps <= 1.0 or fps > 240.0:
+            fps = 30.0  # broken/unstable container metadata (T15)
         dt = 1.0 / fps
         self.tracker = Tracker(dt=dt)
         n, t0 = 0, time.time()

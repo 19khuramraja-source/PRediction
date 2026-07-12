@@ -26,6 +26,10 @@ pytest tests/          # unit + clip acceptance tests
 python bench.py        # fps per detector
 python eval.py         # ADE/FDE + event precision/recall/lead-time
 
+# retrospective accident validation (local datasets, docs/DATASETS.md)
+python retrodict.py --no-geometry --out results/retrodict.json
+python report.py --results results/retrodict.json
+
 # learned intent (optional): log runs, self-label, train, enable
 python train_intent.py --events "runs/*.jsonl" --out models/intent_v2.pkl
 #   then in the site YAML:  intent: {model: models/intent_v2.pkl}

@@ -31,6 +31,13 @@ def _hyp_moves(hyp, min_px=2.0):
     return float(np.linalg.norm(hyp.points[-1] - hyp.points[0])) > min_px
 
 
+def _follower_axis(v_vec_ms, scene, min_ms=0.5):
+    speed = float(np.linalg.norm(v_vec_ms))
+    if speed < min_ms:
+        return scene.approach_dir
+    return np.asarray(v_vec_ms, float) / speed
+
+
 def red_light_events(predictions, ctx, min_p=0.4) -> list:
     """Vehicles committed to running a red signal."""
     scene = _scene(ctx)
@@ -183,7 +190,6 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
     decel passes comfortable braking, critical past maximum braking.
     """
     scene, extras = _scene(ctx), _extras(ctx)
-    axis = scene.approach_dir
     # queue members are covered by the queue-end predictor (T3) —
     # only isolated stopped vehicles are secondary-strike targets
     queue_ids = set((extras.get("queue") or {}).get("ids", ()))
@@ -198,28 +204,36 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
             if v < 1.0 or (a < -slowing_decel_ms2 and v < 6.0):
                 targets.append({
                     "id": t.id, "pos": t.pos,
-                    "along_ms": float(np.dot(t.vel, axis))
-                    / scene.px_per_m})
+                    "vel_ms": (t.vel / scene.px_per_m).tolist()})
     events = []
     for tgt in targets:
         if tgt["id"] in queue_ids:
             continue
         tgt_pos = np.asarray(tgt["pos"], float)
-        tgt_along = float(tgt.get("along_ms", 0.0))
         for tr, _i, _h in predictions:
             if tr.label != "vehicle" or tr.id == tgt["id"]:
                 continue
             v_vec = tr.vel / scene.px_per_m
-            along_v = float(np.dot(v_vec, axis))
+            # lane axis = the follower's own heading (works with or
+            # without site geometry; approach_dir when near-stationary)
+            axis = _follower_axis(v_vec, scene)
             gap_vec = (tgt_pos - tr.pos) / scene.px_per_m
             along = float(np.dot(gap_vec, axis))
             lat = float(np.linalg.norm(gap_vec - along * axis))
             if along <= 0.5 or lat > lane_half_width_m:
                 continue  # behind, or not the same lane
-            lat_v = float(np.linalg.norm(v_vec - along_v * axis))
+            # lane-change evidence: velocity escaping the
+            # follower->target collision line
+            g_hat = gap_vec / (np.linalg.norm(gap_vec) or 1.0)
+            lat_v = float(np.linalg.norm(
+                v_vec - float(np.dot(v_vec, g_hat)) * g_hat))
             if lat_v > lat_vel_max_ms:
                 continue  # lane change under way
-            closing = along_v - tgt_along
+            tgt_v = (np.asarray(tgt["vel_ms"], float)
+                     if "vel_ms" in tgt
+                     else float(tgt.get("along_ms", 0.0)) * axis)
+            closing = float(np.dot(v_vec - tgt_v, g_hat))
+            tgt_along = float(np.dot(tgt_v, axis))
             if closing < min_closing_ms:
                 continue
             gap = along - vehicle_length_m
@@ -244,8 +258,9 @@ def secondary_strike_events(predictions, ctx, lane_half_width_m=1.8,
                 "severity": _severity(a_req, a_comfort, a_max),
                 "rationale": [
                     f"vehicle {tgt['id']} stopped/slowing in lane "
-                    f"({tgt_along:.1f} m/s), vehicle {tr.id} closing "
-                    f"at {closing:.1f} m/s with {gap:.1f} m gap",
+                    f"({abs(tgt_along):.1f} m/s), vehicle {tr.id} "
+                    f"closing at {closing:.1f} m/s with {gap:.1f} m "
+                    f"gap",
                     f"same lane: lateral offset {lat:.1f} m < "
                     f"{lane_half_width_m} m, no lane change (lateral "
                     f"speed {lat_v:.1f} m/s < {lat_vel_max_ms} m/s)",
@@ -273,7 +288,6 @@ def queue_end_events(predictions, ctx, lane_half_width_m=1.8,
     queue = extras.get("queue")
     if not queue:
         return []
-    axis = scene.approach_dir
     tail = np.asarray(queue["tail"], float)
     queue_ids = set(queue.get("ids", ()))
     events = []
@@ -281,6 +295,7 @@ def queue_end_events(predictions, ctx, lane_half_width_m=1.8,
         if tr.label != "vehicle" or tr.id in queue_ids:
             continue
         v_vec = tr.vel / scene.px_per_m
+        axis = _follower_axis(v_vec, scene)
         along_v = float(np.dot(v_vec, axis))
         if along_v < min_closing_ms:
             continue

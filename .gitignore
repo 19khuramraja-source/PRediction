@@ -9,3 +9,5 @@ runs/
 yolov8n.pt
 node_modules/
 models/
+results/
+data/

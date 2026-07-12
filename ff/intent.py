@@ -100,6 +100,10 @@ class SceneContext:
             False) >= 0
 
     def in_road(self, pt):
+        # geometry-free mode (T15): with no road polygon the whole
+        # frame is treated as live carriageway
+        if self.road_polygon is None:
+            return True
         return self._inside(self.road_polygon, pt)
 
     def in_crossing(self, pt):
@@ -195,7 +199,15 @@ def vehicle_intent(track, ctx) -> dict:
 def pedestrian_intent(track, ctx) -> dict:
     """P(cross | wait | walk_away) for one person track."""
     v = ctx.speed_ms(track)
-    if ctx.in_road(track.pos):
+    if ctx.road_polygon is None:
+        # geometry-free (T15): no kerb to reason about — motion is
+        # the only signal
+        if v > 0.3:
+            scores = {"cross": 0.5 + min(v * 0.05, 0.3),
+                      "wait": 0.3, "walk_away": 0.2}
+        else:
+            scores = {"wait": 0.6, "cross": 0.3, "walk_away": 0.1}
+    elif ctx.in_road(track.pos):
         scores = {"cross": 0.8, "wait": 0.15, "walk_away": 0.05}
     else:
         to_road = ctx.road_centroid() - track.pos

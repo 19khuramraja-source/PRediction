@@ -162,8 +162,9 @@ class StoppedVehicle(BasePlugin):
             if (v < float(self.opt("stopped_speed_ms", 0.7))
                     or (a < -float(self.opt("slowing_decel_ms2", 3.0))
                         and v < 6.0)):
-                shared.append({"id": tr.id, "pos": tr.pos,
-                               "along_ms": along})
+                shared.append({
+                    "id": tr.id, "pos": tr.pos, "along_ms": along,
+                    "vel_ms": (tr.vel / scene.px_per_m).tolist()})
             if v < float(self.opt("stopped_speed_ms", 0.7)):
                 since = self._since.setdefault(tr.id, ctx.t)
                 dur = ctx.t - since
@@ -247,23 +248,11 @@ class Queue(BasePlugin):
     def process(self, ctx):
         scene = ctx.scene
         alert_m = float(self.opt("alert_m", 25.0))
-        stopped = []
-        for tr in ctx.tracks:
-            if tr.label != "vehicle" or not scene.in_road(tr.pos):
-                continue
-            d = scene.stop_line_dist(tr.pos)
-            if d is None or d < -2.0:
-                continue  # past the line
-            if scene.speed_ms(tr) < float(
-                    self.opt("stopped_speed_ms", 1.0)):
-                stopped.append((d, tr))
+        if scene.stop_line is not None:
+            stopped = self._line_anchored(ctx, scene)
+        else:
+            stopped = self._flow_anchored(ctx, scene)
         if not stopped:
-            return
-        stopped.sort(key=lambda x: x[0])
-        # a queue is anchored at the line — a lone stopped vehicle far
-        # upstream is a stopped-vehicle hazard, not a queue
-        if scene.to_m(stopped[0][0]) > float(
-                self.opt("head_max_m", 8.0)):
             return
         tail_d, tail_tr = stopped[-1]
         length_m = scene.to_m(tail_d) + float(
@@ -282,3 +271,50 @@ class Queue(BasePlugin):
                     f"queue of {len(stopped)} vehicles, "
                     f"{length_m:.0f} m back from the stop line"],
             }, key="queue")
+
+    def _stopped_in_road(self, ctx, scene):
+        limit = float(self.opt("stopped_speed_ms", 1.0))
+        return [tr for tr in ctx.tracks
+                if tr.label == "vehicle" and scene.in_road(tr.pos)
+                and scene.speed_ms(tr) < limit]
+
+    def _line_anchored(self, ctx, scene):
+        """Queue anchored at the stop line, ordered by distance to it;
+        also publishes ctx.extras['queue']."""
+        stopped = []
+        for tr in self._stopped_in_road(ctx, scene):
+            d = scene.stop_line_dist(tr.pos)
+            if d is None or d < -2.0:
+                continue  # past the line
+            stopped.append((d, tr))
+        if not stopped:
+            return []
+        stopped.sort(key=lambda x: x[0])
+        # a queue is anchored at the line — a lone stopped vehicle far
+        # upstream is a stopped-vehicle hazard, not a queue
+        if scene.to_m(stopped[0][0]) > float(
+                self.opt("head_max_m", 8.0)):
+            return []
+        return stopped
+
+    def _flow_anchored(self, ctx, scene):
+        """Geometry-free (T15): with no stop line, a queue is >= 2
+        stopped vehicles ordered along the observed traffic flow."""
+        stopped = self._stopped_in_road(ctx, scene)
+        if len(stopped) < int(self.opt("min_queue_count", 2)):
+            return []
+        movers = [tr.vel for tr in ctx.tracks
+                  if tr.label == "vehicle"
+                  and scene.speed_ms(tr) > 2.0]
+        if movers:
+            flow = np.mean(movers, axis=0)
+            norm = float(np.linalg.norm(flow))
+            axis = flow / norm if norm > 1e-6 else scene.approach_dir
+        else:
+            axis = scene.approach_dir
+        along = [float(np.dot(tr.pos, axis)) for tr in stopped]
+        head = max(along)
+        # order as (distance behind the head, track): tail last, so
+        # the shared extras/tail logic matches the line-anchored case
+        ordered = sorted(zip((head - a for a in along), stopped))
+        return [(d, tr) for d, tr in ordered]

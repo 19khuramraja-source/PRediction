@@ -106,6 +106,8 @@ def _cross_direction(track, ctx):
     if track.speed / ctx.px_per_m > 0.3:
         return _unit(track.vel)
     normal = np.array([-ctx.approach_dir[1], ctx.approach_dir[0]])
+    if ctx.road_polygon is None:
+        return normal  # geometry-free: no kerb to head for
     to_road = ctx.road_centroid() - track.pos
     return normal if np.dot(normal, to_road) >= 0 else -normal
 
