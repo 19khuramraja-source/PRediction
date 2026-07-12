@@ -6,3 +6,4 @@ fastapi>=0.110
 uvicorn>=0.29
 ultralytics>=8.3   # optional: only needed for detector: yolo
 pytest>=8.0
+scikit-learn>=1.4  # optional: only needed for intent: {model: ...} (T5)

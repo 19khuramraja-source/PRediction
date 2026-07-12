@@ -8,3 +8,4 @@ annotated.mp4
 runs/
 yolov8n.pt
 node_modules/
+models/

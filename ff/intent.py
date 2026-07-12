@@ -34,6 +34,9 @@ class SceneContext:
         self.homography = homography
         self.extra = extra
         self.light = "unknown"
+        # learned intent models (T5), loaded by Pipeline from the site
+        # YAML `intent: {model: path.pkl}`; None = heuristic intent
+        self.intent_model = None
         # set per frame by traffic.conflict_prediction (T4): predicted
         # vehicle paths for interaction-aware pedestrian rollouts
         self.vehicle_paths = None
@@ -106,6 +109,24 @@ class SceneContext:
         return self.light
 
 
+def _model_prob(track, ctx, kind):
+    """P(positive class) from the learned model, or None to fall back
+    to the heuristic (no model configured, sklearn missing, or any
+    inference failure — degraded, never crashed)."""
+    model = getattr(ctx, "intent_model", None)
+    if not model:
+        return None
+    est = model.get(kind)
+    if est is None:
+        return None
+    try:
+        from .features import extract
+        x = extract(track, ctx).reshape(1, -1)
+        return float(est.predict_proba(x)[0, 1])
+    except Exception:
+        return None
+
+
 def vehicle_intent(track, ctx) -> dict:
     """P(proceed | stop | run_red) for one vehicle track."""
     v = ctx.speed_ms(track)
@@ -120,7 +141,14 @@ def vehicle_intent(track, ctx) -> dict:
         a_req = v * v / (2 * d)
         t_line = d / v
         braking = a < -0.7
-        if braking:
+        p_go = _model_prob(track, ctx, "vehicle")
+        if p_go is not None:
+            # learned P(crosses the line) replaces the heuristic in
+            # the red-approach decision zone only
+            scores = {"run_red": 0.05 + 0.9 * p_go,
+                      "stop": 0.05 + 0.9 * (1.0 - p_go),
+                      "proceed": 0.05}
+        elif braking:
             scores["stop"] = 2.0 + min(-a / max(a_req, 0.3), 2.0)
             scores["run_red"] = 0.1
             scores["proceed"] = 0.2
@@ -144,7 +172,18 @@ def pedestrian_intent(track, ctx) -> dict:
     else:
         to_road = ctx.road_centroid() - track.pos
         toward = float(np.dot(track.vel, to_road)) > 0
-        if v > 0.3 and toward:
+        p_cross = _model_prob(track, ctx, "pedestrian")
+        if p_cross is not None:
+            # learned P(enters the road within N s); the remaining
+            # mass splits by observed motion direction
+            rest = 1.0 - p_cross
+            if v > 0.3 and not toward:
+                scores = {"cross": p_cross, "walk_away": rest * 0.75,
+                          "wait": rest * 0.25}
+            else:
+                scores = {"cross": p_cross, "wait": rest * 0.75,
+                          "walk_away": rest * 0.25}
+        elif v > 0.3 and toward:
             scores = {"cross": 0.6 + min(v * 0.1, 0.2),
                       "wait": 0.25, "walk_away": 0.1}
         elif v > 0.3:

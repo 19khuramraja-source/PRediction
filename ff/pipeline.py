@@ -39,12 +39,28 @@ class Pipeline:
                          else MotionDetector(**opts))
         self.stride = int(data.get("detect_stride", 1))
         self.scene = SceneContext.from_dict(data.get("scene"))
+        self._load_intent_model((data.get("intent") or {}).get("model"))
         self.plugins = [
             PluginRegistry.create(m["name"], m.get("options"), bus)
             for m in data.get("modules", [])]
         self.tracker = None
         self.fps_processing = 0.0
         self.frames = 0
+
+    def _load_intent_model(self, path):
+        """T5: learned intent from `intent: {model: path.pkl}` in the
+        site YAML. Any failure (missing file, sklearn not installed)
+        keeps the heuristic — degraded, never crashed."""
+        if not path:
+            return
+        import pickle
+        try:
+            with open(path, "rb") as f:
+                self.scene.intent_model = pickle.load(f)
+            print(f"[ff] intent model loaded: {path}")
+        except Exception as exc:
+            print(f"[ff] intent model '{path}' unavailable ({exc}); "
+                  f"using heuristic intent")
 
     def _mask_signal(self, dets, pad=6):
         """Drop detections centred on the signal head — its colour

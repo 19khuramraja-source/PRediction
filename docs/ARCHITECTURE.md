@@ -162,3 +162,23 @@ paths on the context the rollout is the plain kinematic one (v0.1
 arrival-time sync window absorbs the yield delay, so T1 pedestrian
 strikes still fire; the regression test asserts a yielding "cross"
 enters the road measurably later than the no-vehicle baseline.
+
+## T5 — Intent classifier v2 (self-labelled)
+
+`ff/features.py` is the single per-track-frame feature extractor
+(speed, accel, signed distance to kerb, distance to stop line,
+heading-to-road angle, dwell time, signal state) used identically at
+training and inference time: the `core.track_logger` plugin logs
+`extract()` output per frame into the event stream (topic
+`core.track_state`, persisted by JSONL sinks, invisible to the
+console), and the live model path inside `pedestrian_intent` /
+`vehicle_intent` calls the same `extract()` — no train/serve skew by
+construction. `train_intent.py --events runs/*.jsonl` self-labels the
+logged runs (pedestrian: entered the road within N s of the frame;
+vehicle: eventually crossed the stop line vs stopped short), trains
+one scikit-learn GBM per class with a per-track train/test split, and
+writes the pickle plus a model card JSON (features, AUCs, sample and
+track counts) alongside it. Sites opt in with
+`intent: {model: path.pkl}`; sklearn is an optional extra behind a
+lazy import and any load/inference failure falls back to the
+heuristic priors — degraded, never crashed.

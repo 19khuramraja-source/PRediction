@@ -1,6 +1,8 @@
 site: demo-junction-01
 detector: motion            # yolo for real footage
 detect_stride: 1
+# T5: learned intent — train with train_intent.py, then uncomment:
+# intent: {model: models/intent_v2.pkl}
 scene:
   road_polygon: [[0,200],[640,200],[640,280],[0,280]]
   crossing_zone: [[400,200],[450,200],[450,280],[400,280]]
@@ -11,6 +13,8 @@ scene:
 modules:
   # state producers run before conflict_prediction so their
   # ctx.extras are same-frame (stopped vehicles, queue tail)
+  - name: core.track_logger      # T5: per-frame features -> runs/*.jsonl
+    options: {every_n_frames: 1}
   - name: traffic.speed_flow
     options: {speed_limit_ms: 13.4, count_line: [[200,200],[200,280]]}
   - name: traffic.stopped_vehicle

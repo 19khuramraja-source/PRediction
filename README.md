@@ -22,8 +22,12 @@ python run.py --config configs/rail_crossing.yaml --video rail_clip.mp4
 python -m ff.api --config configs/rail_crossing.yaml --video rail_clip.mp4
 # open http://localhost:8000
 
-pytest tests/          # 13 tests
+pytest tests/          # unit + clip acceptance tests
 python bench.py        # fps per detector
+
+# learned intent (optional): log runs, self-label, train, enable
+python train_intent.py --events "runs/*.jsonl" --out models/intent_v2.pkl
+#   then in the site YAML:  intent: {model: models/intent_v2.pkl}
 ```
 
 ## What fires on the demo clips (validated)
