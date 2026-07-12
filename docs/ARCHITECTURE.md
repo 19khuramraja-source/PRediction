@@ -182,3 +182,18 @@ track counts) alongside it. Sites opt in with
 `intent: {model: path.pkl}`; sklearn is an optional extra behind a
 lazy import and any load/inference failure falls back to the
 heuristic priors — degraded, never crashed.
+
+## T6 — Homography calibration
+
+`calibrate.py` takes ≥ 4 operator-measured image↔ground point pairs,
+fits an image-px → ground-metres homography (refusing to write when
+the max reprojection error exceeds `--max-err-m`), and stores it as
+`scene.homography` in the site YAML. When present, `SceneContext`
+computes metric positions (`ground_pos`), metric distances between
+image points (`dist_m`) and track speeds (`speed_ms`, finite
+difference along the track velocity through the homography) on the
+ground plane, so a vehicle deep in a perspective view reads its true
+speed. Without a homography every helper reduces to the exact
+px_per_m arithmetic used before (a regression test asserts
+bit-identical values), and scalar px↔m conversions (`to_m`/`to_px`)
+keep using px_per_m — calibrate it to the average ground scale.

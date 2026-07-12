@@ -31,7 +31,14 @@ class SceneContext:
         self.approach_dir = d / (np.linalg.norm(d) or 1.0)
         self.light_roi = light_roi
         self.px_per_m = float(px_per_m)
+        # T6: image->ground homography (3x3, px -> metres). When
+        # present, metric positions and speeds use it; scalar px<->m
+        # conversions keep px_per_m (calibrate it to the average
+        # scale). None = px_per_m everywhere (bit-identical to the
+        # uncalibrated behaviour).
         self.homography = homography
+        self.H = (np.array(homography, float)
+                  if homography is not None else None)
         self.extra = extra
         self.light = "unknown"
         # learned intent models (T5), loaded by Pipeline from the site
@@ -59,8 +66,29 @@ class SceneContext:
     def to_px(self, m):
         return float(m) * self.px_per_m
 
-    def speed_ms(self, track):
-        return track.speed / self.px_per_m
+    def ground_pos(self, pt):
+        """Metric ground-plane position of an image point."""
+        if self.H is None:
+            return np.asarray(pt, float) / self.px_per_m
+        v = self.H @ np.array([pt[0], pt[1], 1.0])
+        return v[:2] / v[2]
+
+    def dist_m(self, p1, p2):
+        """Metric distance between two image points."""
+        if self.H is None:
+            return float(np.linalg.norm(
+                np.asarray(p1, float) - np.asarray(p2, float))
+                / self.px_per_m)
+        return float(np.linalg.norm(
+            self.ground_pos(p1) - self.ground_pos(p2)))
+
+    def speed_ms(self, track, eps_s=0.2):
+        if self.H is None:
+            return track.speed / self.px_per_m
+        # local ground-plane speed: finite difference along the
+        # track's velocity through the homography
+        p2 = track.pos + track.vel * eps_s
+        return self.dist_m(track.pos, p2) / eps_s
 
     # -- geometry -------------------------------------------------------
     @staticmethod
