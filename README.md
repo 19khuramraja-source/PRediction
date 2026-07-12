@@ -24,6 +24,7 @@ python -m ff.api --config configs/rail_crossing.yaml --video rail_clip.mp4
 
 pytest tests/          # unit + clip acceptance tests
 python bench.py        # fps per detector
+python eval.py         # ADE/FDE + event precision/recall/lead-time
 
 # learned intent (optional): log runs, self-label, train, enable
 python train_intent.py --events "runs/*.jsonl" --out models/intent_v2.pkl

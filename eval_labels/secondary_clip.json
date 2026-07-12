@@ -1,0 +1,8 @@
+{
+  "clip": "secondary_clip.mp4",
+  "incidents": [
+    {"t": 5.76, "type": "collision_predicted",
+     "subtype": "secondary_strike",
+     "note": "scripted rear-end impact on the stopped lead car"}
+  ]
+}

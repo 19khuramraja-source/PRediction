@@ -1,0 +1,8 @@
+{
+  "clip": "queue_clip.mp4",
+  "incidents": [
+    {"t": 5.53, "type": "collision_predicted",
+     "subtype": "queue_end_impact",
+     "note": "scripted last-moment harsh brake at the queue tail"}
+  ]
+}

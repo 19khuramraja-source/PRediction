@@ -197,3 +197,18 @@ speed. Without a homography every helper reduces to the exact
 px_per_m arithmetic used before (a regression test asserts
 bit-identical values), and scalar px↔m conversions (`to_m`/`to_px`)
 keep using px_per_m — calibrate it to the average ground scale.
+
+## T7 — Eval harness
+
+`eval.py` measures the whole stack offline in one command with zero
+downloads: it (re)generates the demo clips if missing, runs the
+pipeline, and prints one table per clip — rollout ADE/FDE in metres
+(sampled most-probable hypotheses against what each track actually
+did, homography-aware via `scene.dist_m`), plus safety-critical alert
+precision, recall and median lead time against a per-clip labels JSON
+(`eval_labels/*.json`, incidents with onset `t`, `type` and optional
+`subtype`). Alert families are grouped by (type, subtype, ids); a
+generic `collision_predicted` may match a subtype-pinned label, a
+wrong subtype may not. An ETH/UCY adapter behind `--eth-ucy` scores
+pedestrian rollouts (ADE/FDE) on standard 4-column or obsmat
+annotation files without touching the video pipeline.

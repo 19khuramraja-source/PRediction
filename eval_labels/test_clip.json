@@ -1,0 +1,10 @@
+{
+  "clip": "test_clip.mp4",
+  "incidents": [
+    {"t": 4.6, "type": "red_light_run",
+     "note": "car A crosses the stop line on red"},
+    {"t": 5.1, "type": "collision_predicted",
+     "subtype": "pedestrian_strike",
+     "note": "runner passes within ~2 m of the crossing pedestrian"}
+  ]
+}
